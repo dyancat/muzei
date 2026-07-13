@@ -119,7 +119,10 @@ class MuzeiBlurRenderer(
     // Sized for MAX_BLUR_AMOUNT so it doesn't depend on the current blur amount.
     @Volatile private var blurredSampleSize: Int = 0
     // Effect-strength targets, set by recompute*() on the main thread and read on the GL thread.
-    @Volatile private var targetPrescaledBlurPixels: Int = 0
+    // Kept as a float (not rounded to whole downscaled texels): the blur radius, its Gaussian sigma,
+    // and the blurMix fade-in all derive from it, so quantizing here made the slider's low end step
+    // in coarse, visible jumps. A fractional radius (handled by GLBlur.uploadWeights) is continuous.
+    @Volatile private var targetPrescaledBlurPixels: Float = 0f
     @Volatile private var targetDim: Int = 0
     @Volatile private var targetGrey: Int = 0
     // Effective effect strengths, eased toward the targets each frame (GL thread only) so a
@@ -209,7 +212,7 @@ class MuzeiBlurRenderer(
         while (maxPossibleBlurPx / blurredSampleSize > GLBlur.MAX_RADIUS) {
             blurredSampleSize = blurredSampleSize shl 1
         }
-        val maxBlurPx = (dm.heightPixels * (blurAmount * 0.0001f)).toInt()
+        val maxBlurPx = dm.heightPixels * (blurAmount * 0.0001f)
         targetPrescaledBlurPixels = maxBlurPx / blurredSampleSize
     }
 
@@ -234,17 +237,17 @@ class MuzeiBlurRenderer(
 
     /** Snaps the effective effect strengths to their targets, skipping the transition animation. */
     private fun snapEffectParams() {
-        maxPrescaledBlurPixels = targetPrescaledBlurPixels.toFloat()
+        maxPrescaledBlurPixels = targetPrescaledBlurPixels
         maxDim = targetDim.toFloat()
         maxGrey = targetGrey.toFloat()
     }
 
     /** Eases the effective effect strengths toward their targets. Returns true while still moving. */
     private fun easeEffectParams(): Boolean {
-        maxPrescaledBlurPixels = ease(maxPrescaledBlurPixels, targetPrescaledBlurPixels.toFloat())
+        maxPrescaledBlurPixels = ease(maxPrescaledBlurPixels, targetPrescaledBlurPixels)
         maxDim = ease(maxDim, targetDim.toFloat())
         maxGrey = ease(maxGrey, targetGrey.toFloat())
-        return maxPrescaledBlurPixels != targetPrescaledBlurPixels.toFloat() ||
+        return maxPrescaledBlurPixels != targetPrescaledBlurPixels ||
                 maxDim != targetDim.toFloat() ||
                 maxGrey != targetGrey.toFloat()
     }
