@@ -33,6 +33,7 @@ import androidx.annotation.Keep
 import androidx.core.graphics.scale
 import com.google.android.apps.muzei.ArtDetailOpen
 import com.google.android.apps.muzei.ArtDetailViewport
+import com.google.android.apps.muzei.settings.LiveEffectOverrides
 import com.google.android.apps.muzei.settings.Prefs
 import com.google.android.apps.muzei.util.TickingFloatAnimator
 import com.google.android.apps.muzei.util.constrain
@@ -193,6 +194,16 @@ class MuzeiBlurRenderer(
         snapEffectParams()
     }
 
+    /**
+     * The current value of effect preference [prefName], preferring a live (unpersisted) override
+     * from [LiveEffectOverrides] — set while a settings slider is being dragged — over the stored
+     * preference, so the wallpaper tracks the slider in real time. Falls back to the stored
+     * preference (then [default]) when no drag is in progress.
+     */
+    private fun effectValue(prefName: String, default: Int): Int =
+            LiveEffectOverrides.value[prefName]
+                    ?: Prefs.getSharedPreferences(context).getInt(prefName, default)
+
     fun recomputeMaxPrescaledBlurPixels(
             newBlurPreferenceName: String = blurPreferenceName
     ) {
@@ -201,8 +212,7 @@ class MuzeiBlurRenderer(
         val blurAmount = if (demoMode)
             DEMO_BLUR
         else
-            Prefs.getSharedPreferences(context)
-                    .getInt(blurPreferenceName, DEFAULT_BLUR)
+            effectValue(blurPreferenceName, DEFAULT_BLUR)
         val dm = context.resources.displayMetrics
         // Size the downscaled blur source for the strongest possible blur, so its resolution is
         // independent of the current blur amount — only the runtime radius below changes. That lets
@@ -220,8 +230,7 @@ class MuzeiBlurRenderer(
             newDimPreferenceName: String = dimPreferenceName
     ) {
         dimPreferenceName = newDimPreferenceName
-        targetDim = Prefs.getSharedPreferences(context).getInt(
-                dimPreferenceName, DEFAULT_MAX_DIM)
+        targetDim = effectValue(dimPreferenceName, DEFAULT_MAX_DIM)
     }
 
     fun recomputeGreyAmount(
@@ -231,8 +240,7 @@ class MuzeiBlurRenderer(
         targetGrey = if (demoMode)
             DEMO_GREY
         else
-            Prefs.getSharedPreferences(context)
-                    .getInt(greyPreferenceName, DEFAULT_GREY)
+            effectValue(greyPreferenceName, DEFAULT_GREY)
     }
 
     /** Snaps the effective effect strengths to their targets, skipping the transition animation. */

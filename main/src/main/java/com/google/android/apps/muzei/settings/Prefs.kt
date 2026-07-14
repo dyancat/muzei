@@ -22,6 +22,17 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.os.UserManagerCompat
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * Live, unpersisted effect values while an effects slider is being dragged, keyed by the same
+ * preference name the renderer reads (e.g. [Prefs.PREF_BLUR_AMOUNT]). The renderer prefers an entry
+ * here over the stored preference (see MuzeiBlurRenderer.recompute*), so the wallpaper tracks the
+ * slider in real time without a SharedPreferences write per drag tick. The settings screen sets an
+ * entry on each change and removes it once the value is persisted (see PreferenceSourcedValue), at
+ * which point the renderer falls back to the now-equal stored preference — no flicker, one write.
+ */
+val LiveEffectOverrides = MutableStateFlow<Map<String, Int>>(emptyMap())
 
 /**
  * Preference constants/helpers.

@@ -21,9 +21,11 @@ import android.content.SharedPreferences
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.google.android.apps.muzei.settings.LiveEffectOverrides
 import com.google.android.apps.muzei.settings.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 sealed class ReloadType
@@ -109,6 +111,20 @@ abstract class RenderController(
         coroutineScope = owner.lifecycleScope
         Prefs.getSharedPreferences(context)
                 .registerOnSharedPreferenceChangeListener(sharedPreferenceChangeListener)
+        // Track a settings slider being dragged in real time: LiveEffectOverrides carries the
+        // unpersisted value, which recompute*() prefers over the stored preference (see
+        // MuzeiBlurRenderer.effectValue). Recompute all three effects (cheap int reads; the renderer
+        // eases toward the new targets per frame — no re-decode) and request a frame on each change.
+        // drop(1) skips the initial empty-map emission so this doesn't redundantly recompute on
+        // startup (snapEffectParams already ran). The stored-preference path stays the pref listener.
+        coroutineScope.launch {
+            LiveEffectOverrides.drop(1).collect {
+                renderer.recomputeMaxPrescaledBlurPixels()
+                renderer.recomputeMaxDimAmount()
+                renderer.recomputeGreyAmount()
+                callbacks.requestRender()
+            }
+        }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {

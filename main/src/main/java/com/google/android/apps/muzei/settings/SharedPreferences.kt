@@ -33,6 +33,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class PreferenceSourcedValue<T : Any>(
@@ -40,6 +41,12 @@ class PreferenceSourcedValue<T : Any>(
     private val userControlledValue: MutableState<T>,
     private val preferenceControlledValue: State<T>,
     private val updateValue: (newValue: T) -> Unit,
+    // Optional live-preview hooks: [liveUpdate] publishes the in-flight value somewhere the consumer
+    // can read before it's persisted (so a wallpaper effect can track a slider in real time), and
+    // [liveClear] retracts it. liveClear runs right after [updateValue] persists, so the consumer
+    // falls back to the now-equal stored value with no flicker. Null for values with no live preview.
+    private val liveUpdate: ((newValue: T) -> Unit)? = null,
+    private val liveClear: (() -> Unit)? = null,
 ) {
     var userControlled by mutableStateOf(false)
     private var updateJob by mutableStateOf<Job?>(null)
@@ -49,10 +56,14 @@ class PreferenceSourcedValue<T : Any>(
         set(value) {
             userControlledValue.value = value
             userControlled = true
+            // Publish the live value immediately (no debounce) so the preview tracks each change;
+            // persistence stays debounced below to avoid a disk write per drag tick.
+            liveUpdate?.invoke(value)
             updateJob?.cancel()
             updateJob = coroutineScope.launch {
                 delay(200)
                 updateValue(value)
+                liveClear?.invoke()
                 updateJob = null
             }
         }
@@ -75,6 +86,15 @@ fun rememberPreferenceSourcedValue(
             prefs.edit {
                 putInt(prefName, newValue)
             }
+        },
+        // Int preferences here are the effects sliders (blur/dim/grey). Mirror the in-flight value
+        // into LiveEffectOverrides so the wallpaper tracks the slider live, then retract it once the
+        // preference is written (the renderer then reads the equal stored value).
+        liveUpdate = { newValue ->
+            LiveEffectOverrides.update { it + (prefName to newValue) }
+        },
+        liveClear = {
+            LiveEffectOverrides.update { it - prefName }
         }
     )
 }
@@ -107,6 +127,8 @@ private fun <T : Any> rememberPreferenceSourcedValue(
     defaultValue: T,
     getValue: (prefs: SharedPreferences, prefName: String, defaultValue: T) -> T,
     updateValue: (prefName: String, newValue: T) -> Unit,
+    liveUpdate: ((newValue: T) -> Unit)? = null,
+    liveClear: (() -> Unit)? = null,
 ): PreferenceSourcedValue<T> {
     val defaultValue = remember {
         getValue(prefs, prefName, defaultValue)
@@ -122,10 +144,11 @@ private fun <T : Any> rememberPreferenceSourcedValue(
         prefs, prefName, coroutineScope, userControlledValue, preferenceControlledValue
     ) {
         PreferenceSourcedValue(
-            coroutineScope, userControlledValue, preferenceControlledValue
-        ) {
-            updateValue(prefName, it)
-        }
+            coroutineScope, userControlledValue, preferenceControlledValue,
+            updateValue = { updateValue(prefName, it) },
+            liveUpdate = liveUpdate,
+            liveClear = liveClear,
+        )
     }
 }
 
